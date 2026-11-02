@@ -17,3 +17,18 @@ export function makeHint(answer,difficulty='medium'){
 export function roundSummary(round=[],planned=round.length){const independent=round.filter(a=>a.correct&&!a.assisted).length,assisted=round.filter(a=>a.assisted).length,wrong=round.filter(a=>!a.correct).length;return {planned,completed:round.length,unanswered:Math.max(0,planned-round.length),independent,assisted,wrong,reinforce:round.length-independent};}
 export function wordMeanings(q,content={}){const normalize=s=>String(s).toLowerCase().replace(/’/g,"'").trim();const textbook=new Map((content.items||[]).filter(x=>x.type==='word'&&/[\u3400-\u9fff]/.test(x.meaning||'')).map(x=>[normalize(x.english),x.meaning]));const words=String(q.answers?.[0]||'').replace(/’/g,"'").match(/[A-Za-z]+(?:'[A-Za-z]+)*(?:-[A-Za-z]+)*/g)||[];return words.map((word,index)=>{const key=normalize(word),record=content.glossary?.[key];return {position:index+1,meaning:textbook.get(key)||record?.meaning||'词义暂未收录',source:textbook.has(key)?'textbook':record?.source||'missing'};});}
 export function chineseMeaning(q,content={}){if(/[\u3400-\u9fff]/.test(q.prompt||''))return q.prompt;const x=content.items?.find(x=>x.id===q.itemId);if(/[\u3400-\u9fff]/.test(x?.meaning||''))return x.meaning;const parts=wordMeanings(q,content);return parts.length===1&&parts[0].source!=='missing'?parts[0].meaning:q.prompt||'';}
+export function initialOf(q){return String(q.speechText||q.answers?.[0]||'').match(/[a-z]/i)?.[0].toUpperCase()||'';}
+export function reviewPool(exercises,selection={}){
+ const {scope='unit',mode='all',unit='all',topic='all',letter='all',term='all'}=selection;
+ return exercises.flatMap(q=>{
+  if(scope==='term')return q.unit==='TERM'&&(term==='all'||q.tags?.includes(term))?[q]:[];
+  if(q.unit==='TERM'||(mode!=='all'&&q.mode!==mode))return [];
+  if(scope==='alphabet'){
+   if(!['word','phrase'].includes(q.mode))return [];
+   if(letter==='all')return [q];
+   if(q.segments?.length){const segments=q.segments.filter(s=>initialOf(s)===letter);return segments.length?[{...q,segments}]:[];}
+   return initialOf(q)===letter?[q]:[];
+  }
+  return (unit==='all'||q.unit===unit)&&(topic==='all'||q.tags?.includes(topic))?[q]:[];
+ });
+}
