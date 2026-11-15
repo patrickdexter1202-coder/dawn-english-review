@@ -28,14 +28,31 @@
 .study-body #study-app[data-view=home]{height:auto;min-height:100vh;min-height:100dvh}
 .study-planner .round-selection,.study-planner .round-method{grid-column:1/-1;min-width:0;margin:0;padding:14px;border:1px solid var(--line);border-radius:16px}
 .study-planner [hidden]{display:none!important}
-.study-body .study-planner .round-toggle,.study-body .round-method label{display:flex;align-items:center;gap:8px;min-height:40px}
-.round-toggle input,.round-method input,.picker-row input{width:18px;height:18px;flex:none;accent-color:var(--blue-deep);margin:0}
-.round-method legend{padding:0 6px}.round-method label{display:inline-flex!important;margin-right:20px}.round-method p,.round-selection p{margin:6px 0 0}
-.picker-tools,.picker-actions{display:flex;align-items:end;gap:8px 16px;flex-wrap:wrap;margin:8px 0}
-.picker-tools input[type=search]{margin-top:6px;width:100%}.picker-tools label:first-child{flex:1 1 180px}
-.picker-list{max-height:300px;overflow:auto;overscroll-behavior:contain}
-.study-body .picker-list .picker-row{display:flex;gap:10px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer;overflow-wrap:anywhere}
-.picker-row span{flex:1;min-width:0}.picker-row b{font-family:Georgia,serif}.picker-row small{display:block;color:var(--soft);margin-top:4px}.picker-row>small{max-width:32%;text-align:right}
+.study-body .study-planner .round-toggle{display:flex;flex-direction:row;align-items:center;gap:8px;min-height:44px}
+.round-toggle input,.round-method input,.picker-row input{width:18px;height:18px;min-height:18px;padding:0;flex:none;accent-color:var(--blue-deep);margin:0}
+.study-body .round-method input[type=radio]{width:18px}
+.round-method legend{padding:0 6px}
+.round-method-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.study-body .round-method-options label{display:flex;flex-direction:row;align-items:center;gap:9px;min-height:48px;padding:9px 12px;margin:0;border:1px solid #b2c4e4;border-radius:12px;background:#ffffff66;line-height:1.35;cursor:pointer}
+.round-method-options span{min-width:0;overflow-wrap:anywhere}
+.study-body .round-method-options label:has(input:checked){background:#e2edff;border-color:var(--blue-deep);color:var(--blue-deep)}
+.study-body .round-method-options label:focus-within,.study-body .picker-row:focus-within{outline:2px solid var(--blue-deep);outline-offset:-2px}
+.picker-tools{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(98px,.65fr) minmax(0,1fr) minmax(0,1fr);gap:8px 12px;margin:8px 0}
+.study-body .picker-tools label{min-width:0;margin:0;font-size:15px}
+.study-body .picker-tools input[type=search],.study-body .picker-tools select{min-height:44px;width:100%;margin:4px 0 0;padding:8px 10px;font-size:16px}
+.picker-actions{display:flex;align-items:center;gap:4px 14px;flex-wrap:wrap;margin:6px 0}
+.picker-actions button{min-height:44px;margin:0}
+.round-selection #picked-count{margin:6px 0 8px;font-size:14px}
+.picker-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px;max-height:min(52vh,540px);overflow:auto;overscroll-behavior:contain;background:#ffffff40;border:1px solid var(--line);border-radius:12px;padding:0 6px;scrollbar-gutter:stable}
+.study-body .picker-list .picker-row{display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:44px;margin:0;padding:5px 7px;border-bottom:1px solid var(--line);cursor:pointer;line-height:1.3;overflow-wrap:anywhere}
+.study-body .picker-row:has(input:checked){background:#dce9ff;border-radius:6px}
+.picker-entry{min-width:0}
+.picker-row b{font:600 16px/1.25 Georgia,serif;margin-right:6px}
+.picker-meaning{font-size:14px;color:var(--soft)}
+.picker-location{max-width:9em;text-align:right;font:12px/1.25 system-ui,sans-serif;color:var(--soft)}
+.picker-list>.scope-note{grid-column:1/-1;padding:8px}
+@media(max-width:740px){.picker-list{grid-template-columns:1fr}.picker-tools{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:390px){.study-body .round-method-options label{padding:8px 7px;gap:6px;font-size:15px}.picker-list{max-height:48vh}.picker-actions{gap:4px 8px}.picker-actions button{padding:7px 9px}}
 .preview-actions{display:flex;gap:12px;flex:none;margin-top:auto;align-items:stretch}.preview-actions .button{min-width:0;white-space:normal}.preview-actions #read-done{width:auto;flex:1}
 .study-body .study-planner .checkline{grid-row:auto}
 @media(max-width:540px){.study-body .audio-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}.study-body .audio-row .button{width:100%;min-width:0;padding:10px 8px;font-size:16px}.study-body .audio-row label{grid-column:1/-1;justify-content:center}}

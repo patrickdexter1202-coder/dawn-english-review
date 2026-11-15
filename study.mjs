@@ -13,39 +13,107 @@ let saved={};
 try{saved=JSON.parse(localStorage.getItem(preferencesKey))||{};}catch{}
 const picked=new Set(Array.isArray(saved.ids)?saved.ids:[]);
 let custom=saved.custom===true,method=saved.method==='review'?'review':'direct';
-let pickerQuery='',showPicked=false,preview=[],previewIndex=0;
+let pickerQuery='',pickerLetter='',pickerPage='',pickerSort='source',showPicked=false,preview=[],previewIndex=0;
+const embeddedOrder=document.getElementById('dawn-picker-order');
+let sourceOrder=embeddedOrder?JSON.parse(embeddedOrder.textContent):{};
+if(!embeddedOrder)fetch('./picker-order.json').then(response=>response.ok?response.json():{}).then(order=>{sourceOrder=order;if(phase==='start'&&custom&&content)home();}).catch(()=>{});
 function savePreferences(){try{localStorage.setItem(preferencesKey,JSON.stringify({ids:[...picked],custom,method}));}catch{}}
 function unitName(id){return content.units?.find(unit=>unit.id===id)?.name||id;}
 function canPick(){return selection.scope!=='term'&&!['pos','family'].includes(selection.mode);}
+function pickerLocations(q){
+ const {book,handout}=sourceOrder[q.itemId]||{};
+ const locations=[];
+ if(book){
+  locations.push({...book,key:`book:${book.page}`,label:`课本 p.${book.page}`,priority:0});
+  locations.push({...book,page:book.sheet,key:`wordlist:${book.sheet}`,label:`词表 p.${book.sheet}`,priority:2});
+ }
+ if(handout?.page){
+  const range=handout.page===handout.lastPage?String(handout.page):`${handout.page}–${handout.lastPage}`;
+  locations.push({...handout,key:`handout:${range}`,label:`讲义 p.${range}`,priority:1});
+ }
+ if(handout)locations.push({...handout,page:undefined,key:`sheet:${q.unit}:${handout.sheet}`,label:`讲义第 ${handout.sheet} 张`,priority:3});
+ return locations;
+}
+function compareLocations(a,b){
+ return (a.page??Infinity)-(b.page??Infinity)||a.priority-b.priority||a.position-b.position;
+}
 function pickerMarkup(){
  if(!canPick())return '';
- return `<section class="round-selection" aria-label="本轮内容"><label class="round-toggle"><input id="custom-round" type="checkbox" ${custom?'checked':''}> 自选单词和短语</label>${custom?`<div class="picker-tools"><label>搜索词条<input type="search" id="picker-query" placeholder="输入英文或中文" value="${esc(pickerQuery)}"></label><label class="round-toggle"><input type="checkbox" id="show-picked" ${showPicked?'checked':''}> 只看已选</label></div><div class="picker-actions"><button type="button" class="button light" id="pick-visible">选中当前结果</button><button type="button" class="text-button" id="clear-picked">清空已选</button></div><div class="picker-list" id="picker-list"></div><p id="picked-count" class="scope-note" role="status"></p>`:''}</section>`;
+ return `<section class="round-selection" aria-label="本轮内容">
+ <label class="round-toggle"><input id="custom-round" type="checkbox" ${custom?'checked':''}> 自选单词和短语</label>
+ ${custom?`<div class="picker-tools">
+  <label>搜索词条<input type="search" id="picker-query" placeholder="英文或中文" value="${esc(pickerQuery)}"></label>
+  <label>首字母<select id="picker-letter"></select></label>
+  <label>页码<select id="picker-page"></select></label>
+  <label>排序<select id="picker-sort"><option value="source" ${pickerSort==='source'?'selected':''}>材料原序</option><option value="alphabet" ${pickerSort==='alphabet'?'selected':''}>英文字母</option></select></label>
+ </div><div class="picker-actions">
+  <label class="round-toggle"><input type="checkbox" id="show-picked" ${showPicked?'checked':''}> 只看已选</label>
+  <button type="button" class="button light" id="pick-visible">选中筛选结果</button>
+  <button type="button" class="text-button" id="clear-picked">清空已选</button>
+ </div><p id="picked-count" class="scope-note" role="status"></p><div class="picker-list" id="picker-list"></div>`:''}</section>`;
 }
 function bindPicker(pool){
  $('#custom-round')?.addEventListener('change',e=>{custom=e.target.checked;savePreferences();home();$('#custom-round')?.focus();});
  if(!custom||!$('#picker-list'))return;
  const candidates=expandPlan(pool.filter(isDictation));
  const started=()=>expandPlan(selectedPlan(content.exercises,picked));
+ const rank=new Map(content.units?.map((unit,index)=>[unit.id,unit.order??index]));
+ const alphabet=new Intl.Collator('en',{sensitivity:'base',numeric:true});
+ function fillFilters(rows){
+  const letters=[...new Set(rows.map(initialOf).filter(Boolean))].sort();
+  const pages=new Map();
+  for(const q of rows)for(const location of pickerLocations(q))pages.set(location.key,{...location,unit:q.unit});
+  if(!letters.includes(pickerLetter))pickerLetter='';
+  if(!pages.has(pickerPage))pickerPage='';
+  $('#picker-letter').replaceChildren(new Option('全部字母',''),...letters.map(letter=>new Option(letter,letter,false,letter===pickerLetter)));
+  const pageGroups=['课文页码','讲义页码范围','词表原页','讲义原图'].map((label,priority)=>{
+   const options=[...pages.values()].filter(location=>location.priority===priority).sort((a,b)=>a.priority===3?alphabet.compare(a.unit,b.unit)||a.sheet-b.sheet:compareLocations(a,b));
+   const group=document.createElement('optgroup');group.label=label;
+   group.append(...options.map(location=>new Option(priority===3?`${location.unit} · ${location.label}`:location.label,location.key,false,location.key===pickerPage)));
+   return group;
+  }).filter(group=>group.children.length);
+  $('#picker-page').replaceChildren(new Option('全部页码',''),...pageGroups);
+ }
+ function refreshFilters(){fillFilters(showPicked?started():candidates);refresh();}
  function refresh(){
   const query=pickerQuery.trim().toLowerCase();
-  const rows=(showPicked?started():candidates).filter(q=>`${q.answers[0]} ${q.prompt}`.toLowerCase().includes(query));
+  const rows=[];
+  for(const q of showPicked?started():candidates){
+   if(pickerLetter&&initialOf(q)!==pickerLetter)continue;
+   if(query&&!`${q.answers.join(' ')} ${q.prompt}`.toLowerCase().includes(query))continue;
+   const locations=pickerLocations(q);
+   const location=pickerPage?locations.find(entry=>entry.key===pickerPage):locations[0];
+   if(pickerPage&&!location)continue;
+   rows.push({q,location});
+  }
+  rows.sort((a,b)=>{
+   if(pickerSort==='alphabet')return alphabet.compare(a.q.answers[0],b.q.answers[0]);
+   const unit=(rank.get(a.q.unit)??Infinity)-(rank.get(b.q.unit)??Infinity)||alphabet.compare(a.q.unit,b.q.unit);
+   if(unit)return unit;
+   if(a.location&&b.location)return compareLocations(a.location,b.location);
+   return Number(!a.location)-Number(!b.location);
+  });
   const list=$('#picker-list');
-  list.innerHTML=rows.map(q=>`<label class="picker-row"><input type="checkbox" data-pick="${esc(q.id)}" ${picked.has(q.id)?'checked':''}><span><b lang="en">${esc(q.answers[0])}</b><small>${esc(q.prompt)}</small></span><small>${esc(unitName(q.unit))} · ${q.mode==='word'?'单词':'短语'}</small></label>`).join('')||'<p class="scope-note">当前没有匹配词条。</p>';
+  list.innerHTML=rows.map(({q,location})=>`<label class="picker-row"><input type="checkbox" data-pick="${esc(q.id)}" ${picked.has(q.id)?'checked':''}><span class="picker-entry"><b lang="en">${esc(q.answers[0])}</b><span class="picker-meaning">${esc(q.prompt)}</span></span><small class="picker-location" title="${esc(unitName(q.unit))}">${esc(q.unit)}${location?` · ${esc(location.label)}`:''}</small></label>`).join('')||'<p class="scope-note">当前没有匹配词条。</p>';
+  list.scrollTop=0;
   function updateCount(){
    const count=started().length;
-   $('#picked-count').textContent=`本轮已选 ${count} 项，可跨单元和题型选词。`;
+   $('#picked-count').textContent=`筛选结果 ${rows.length} 项 · 本轮已选 ${count} 项`;
    $('#start').disabled=!historyReady||count===0;
    $('#clear-picked').disabled=!count;
-   $('#pick-visible').disabled=showPicked||!rows.some(q=>!picked.has(q.id));
+   $('#pick-visible').disabled=showPicked||!rows.some(({q})=>!picked.has(q.id));
   }
-  list.onchange=e=>{const box=e.target;if(!box.matches('[data-pick]'))return;box.checked?picked.add(box.dataset.pick):picked.delete(box.dataset.pick);savePreferences();if(showPicked)refresh();else updateCount();};
-  $('#pick-visible').onclick=()=>{for(const q of rows)picked.add(q.id);savePreferences();refresh();};
-  $('#clear-picked').onclick=()=>{picked.clear();savePreferences();refresh();};
+  list.onchange=e=>{const box=e.target;if(!box.matches('[data-pick]'))return;box.checked?picked.add(box.dataset.pick):picked.delete(box.dataset.pick);savePreferences();if(showPicked)refreshFilters();else updateCount();};
+  $('#pick-visible').onclick=()=>{for(const {q} of rows)picked.add(q.id);savePreferences();list.querySelectorAll('input').forEach(input=>input.checked=true);updateCount();};
+  $('#clear-picked').onclick=()=>{picked.clear();savePreferences();refreshFilters();};
   updateCount();
  }
  $('#picker-query').oninput=e=>{pickerQuery=e.target.value;refresh();};
- $('#show-picked').onchange=e=>{showPicked=e.target.checked;pickerQuery='';$('#picker-query').value='';refresh();};
- refresh();
+ $('#picker-letter').onchange=e=>{pickerLetter=e.target.value;refresh();};
+ $('#picker-page').onchange=e=>{pickerPage=e.target.value;refresh();};
+ $('#picker-sort').onchange=e=>{pickerSort=e.target.value;refresh();};
+ $('#show-picked').onchange=e=>{showPicked=e.target.checked;pickerQuery='';pickerLetter='';pickerPage='';$('#picker-query').value='';refreshFilters();};
+ refreshFilters();
 }
 const $=s=>root.querySelector(s),today=at=>{const d=new Date(at);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 const toast=m=>{document.querySelector('#toast').textContent=m;setTimeout(()=>document.querySelector('#toast').textContent='',5000);};
@@ -57,7 +125,7 @@ function closeSession(reason){if(!active())return;stopAudio();const value=update
 function leave(destination,reason){if(closing)return;closing=true;try{closeSession(reason);}finally{closing=false;destination();window.scrollTo(0,0);}}
 function top(){const count=history.filter(a=>today(a.at)===today(Date.now())).length;return `<header class="study-top"><a class="brand" href="./">晨光复习<small>DAWN ENGLISH REVIEW</small></a><div class="study-edition">上海 · 六年级上 <span>今日 ${count} 次作答</span></div><nav class="study-nav" aria-label="学习导航">${active()?'<button class="button light" id="round-home">返回首页</button><button class="button light end-round" id="end-round">结束本轮复习</button>':''}<button class="button light" id="records">学习记录</button></nav></header><p id="storage-status" class="storage-status" role="status" ${storageError?'':'hidden'}>${esc(storageError)}</p>`;}
 function bindTop(){$('.brand').onclick=e=>{e.preventDefault();leave(home,'home');};$('#round-home')?.addEventListener('click',()=>leave(home,'home'));$('#end-round')?.addEventListener('click',()=>leave(finish,'early-end'));$('#records').onclick=()=>leave(records,'records');}
-function footer(){return '<p class="study-footer">晨光复习 · v0.4.1</p>';}
+function footer(){return '<p class="study-footer">晨光复习 · v0.4.2</p>';}
 const termTopics=['基数词','月份','星期','专有名词','语法术语'];
 function home(){
  root.dataset.view='home';stopAudio();phase='start';
@@ -73,7 +141,7 @@ function home(){
  for(const b of root.querySelectorAll('[data-letter]'))b.onclick=()=>{selection.letter=b.dataset.letter;home();};
  for(const b of root.querySelectorAll('[data-term]'))b.onclick=()=>{selection.term=selection.term===b.dataset.term?'all':b.dataset.term;home();};
  const planner=$('.study-planner');
- planner.insertAdjacentHTML('beforeend',pickerMarkup()+`<fieldset class="round-method"><legend>学习方式</legend><label><input type="radio" name="round-method" value="direct" ${method==='direct'?'checked':''}> 直接默写</label><label><input type="radio" name="round-method" value="review" ${method==='review'?'checked':''}> 先巩固，再默写</label><p class="scope-note">先巩固会查看本轮词汇和释义，可逐组跟读，再集中默写。</p></fieldset>`);
+ planner.insertAdjacentHTML('beforeend',pickerMarkup()+`<fieldset class="round-method"><legend>学习方式</legend><div class="round-method-options"><label><input type="radio" name="round-method" value="direct" ${method==='direct'?'checked':''}><span>直接默写</span></label><label><input type="radio" name="round-method" value="review" ${method==='review'?'checked':''}><span>先巩固，再默写</span></label></div></fieldset>`);
  planner.append($('#start'));
  const customRound=custom&&canPick();
  for(const id of ['study-size','study-all'])$('#'+id).closest('label').hidden=customRound;
