@@ -26,6 +26,18 @@
 @media(max-width:540px){.term-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.scope-tabs .button{font-size:16px;padding:10px 8px}.scope-note{font-size:14px}.letter-button{min-width:42px;padding:7px 10px}.selected-range{grid-column:1/-1}.study-body .term-grid .mode-card{min-height:125px}}
 .study-body #answer-form .audio-row{justify-content:flex-start;margin:12px 0}.study-body .audio-row .button.circle{padding-left:16px;padding-right:16px}
 .study-body #study-app[data-view=home]{height:auto;min-height:100vh;min-height:100dvh}
+.study-planner .round-selection,.study-planner .round-method{grid-column:1/-1;min-width:0;margin:0;padding:14px;border:1px solid var(--line);border-radius:16px}
+.study-planner [hidden]{display:none!important}
+.study-body .study-planner .round-toggle,.study-body .round-method label{display:flex;align-items:center;gap:8px;min-height:40px}
+.round-toggle input,.round-method input,.picker-row input{width:18px;height:18px;flex:none;accent-color:var(--blue-deep);margin:0}
+.round-method legend{padding:0 6px}.round-method label{display:inline-flex!important;margin-right:20px}.round-method p,.round-selection p{margin:6px 0 0}
+.picker-tools,.picker-actions{display:flex;align-items:end;gap:8px 16px;flex-wrap:wrap;margin:8px 0}
+.picker-tools input[type=search]{margin-top:6px;width:100%}.picker-tools label:first-child{flex:1 1 180px}
+.picker-list{max-height:300px;overflow:auto;overscroll-behavior:contain}
+.study-body .picker-list .picker-row{display:flex;gap:10px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer;overflow-wrap:anywhere}
+.picker-row span{flex:1;min-width:0}.picker-row b{font-family:Georgia,serif}.picker-row small{display:block;color:var(--soft);margin-top:4px}.picker-row>small{max-width:32%;text-align:right}
+.preview-actions{display:flex;gap:12px;flex:none;margin-top:auto;align-items:stretch}.preview-actions .button{min-width:0;white-space:normal}.preview-actions #read-done{width:auto;flex:1}
+.study-body .study-planner .checkline{grid-row:auto}
 @media(max-width:540px){.study-body .audio-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}.study-body .audio-row .button{width:100%;min-width:0;padding:10px 8px;font-size:16px}.study-body .audio-row label{grid-column:1/-1;justify-content:center}}
 /* Use the visible viewport (Safari browser chrome / keyboard included). Long
    materials scroll inside the card; the reading/answer controls stay in view. */

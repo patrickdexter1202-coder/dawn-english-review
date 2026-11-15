@@ -18,6 +18,15 @@ export function roundSummary(round=[],planned=round.length){const independent=ro
 export function wordMeanings(q,content={}){const normalize=s=>String(s).toLowerCase().replace(/’/g,"'").trim();const textbook=new Map((content.items||[]).filter(x=>x.type==='word'&&/[\u3400-\u9fff]/.test(x.meaning||'')).map(x=>[normalize(x.english),x.meaning]));const words=String(q.answers?.[0]||'').replace(/’/g,"'").match(/[A-Za-z]+(?:'[A-Za-z]+)*(?:-[A-Za-z]+)*/g)||[];return words.map((word,index)=>{const key=normalize(word),record=content.glossary?.[key];return {position:index+1,meaning:textbook.get(key)||record?.meaning||'词义暂未收录',source:textbook.has(key)?'textbook':record?.source||'missing'};});}
 export function chineseMeaning(q,content={}){if(/[\u3400-\u9fff]/.test(q.prompt||''))return q.prompt;const x=content.items?.find(x=>x.id===q.itemId);if(/[\u3400-\u9fff]/.test(x?.meaning||''))return x.meaning;const parts=wordMeanings(q,content);return parts.length===1&&parts[0].source!=='missing'?parts[0].meaning:q.prompt||'';}
 export function initialOf(q){return String(q.speechText||q.answers?.[0]||'').match(/[a-z]/i)?.[0].toUpperCase()||'';}
+export function isDictation(q){return q.mode==='word'||q.mode==='phrase';}
+export function selectedPlan(exercises,ids){
+ const active=new Set(ids);
+ return exercises.filter(q=>q.unit!=='TERM'&&isDictation(q)).flatMap(q=>{
+  if(!q.segments?.length)return active.has(q.id)?[q]:[];
+  const segments=q.segments.filter(part=>active.has(q.id+'::'+part.id));
+  return segments.length?[{...q,segments}]:[];
+ });
+}
 export function reviewPool(exercises,selection={}){
  const {scope='unit',mode='all',unit='all',topic='all',letter='all',term='all'}=selection;
  return exercises.flatMap(q=>{

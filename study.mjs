@@ -1,4 +1,4 @@
-import {grade,plan,stats,expandPlan,makeHint,roundSummary,wordMeanings,chineseMeaning,reviewPool,initialOf} from './learning.mjs';
+import {grade,plan,stats,expandPlan,makeHint,roundSummary,wordMeanings,chineseMeaning,reviewPool,initialOf,isDictation,selectedPlan} from './learning.mjs';
 import {attempts,sessions,saveSession,saveProgress,restoreLearning,download,storageStatus,deleteLearning} from './device-db.mjs';
 import {speakSequence,stopAudio,configureAudio,prepareAudio} from './audio.mjs';
 const root=document.querySelector('#study-app');
@@ -8,6 +8,45 @@ const names={word:'单词巩固',phrase:'短语复习',pos:'词性辨认',family
 let content,history=[],sessionHistory=[],run=[],index=0,phase='start',answer='',assisted=false,result=null,round=[],speed=.75,currentSession=null,storageError='',historyReady=false,closing=false;
 let recordDay=undefined,deletedBackup=null;
 const selection={scope:'unit',letter:'all',term:'all',mode:'all',unit:'all',topic:'all',size:20,all:false};
+const preferencesKey='dawn-review-round-preferences';
+let saved={};
+try{saved=JSON.parse(localStorage.getItem(preferencesKey))||{};}catch{}
+const picked=new Set(Array.isArray(saved.ids)?saved.ids:[]);
+let custom=saved.custom===true,method=saved.method==='review'?'review':'direct';
+let pickerQuery='',showPicked=false,preview=[],previewIndex=0;
+function savePreferences(){try{localStorage.setItem(preferencesKey,JSON.stringify({ids:[...picked],custom,method}));}catch{}}
+function unitName(id){return content.units?.find(unit=>unit.id===id)?.name||id;}
+function canPick(){return selection.scope!=='term'&&!['pos','family'].includes(selection.mode);}
+function pickerMarkup(){
+ if(!canPick())return '';
+ return `<section class="round-selection" aria-label="本轮内容"><label class="round-toggle"><input id="custom-round" type="checkbox" ${custom?'checked':''}> 自选单词和短语</label>${custom?`<div class="picker-tools"><label>搜索词条<input type="search" id="picker-query" placeholder="输入英文或中文" value="${esc(pickerQuery)}"></label><label class="round-toggle"><input type="checkbox" id="show-picked" ${showPicked?'checked':''}> 只看已选</label></div><div class="picker-actions"><button type="button" class="button light" id="pick-visible">选中当前结果</button><button type="button" class="text-button" id="clear-picked">清空已选</button></div><div class="picker-list" id="picker-list"></div><p id="picked-count" class="scope-note" role="status"></p>`:''}</section>`;
+}
+function bindPicker(pool){
+ $('#custom-round')?.addEventListener('change',e=>{custom=e.target.checked;savePreferences();home();$('#custom-round')?.focus();});
+ if(!custom||!$('#picker-list'))return;
+ const candidates=expandPlan(pool.filter(isDictation));
+ const started=()=>expandPlan(selectedPlan(content.exercises,picked));
+ function refresh(){
+  const query=pickerQuery.trim().toLowerCase();
+  const rows=(showPicked?started():candidates).filter(q=>`${q.answers[0]} ${q.prompt}`.toLowerCase().includes(query));
+  const list=$('#picker-list');
+  list.innerHTML=rows.map(q=>`<label class="picker-row"><input type="checkbox" data-pick="${esc(q.id)}" ${picked.has(q.id)?'checked':''}><span><b lang="en">${esc(q.answers[0])}</b><small>${esc(q.prompt)}</small></span><small>${esc(unitName(q.unit))} · ${q.mode==='word'?'单词':'短语'}</small></label>`).join('')||'<p class="scope-note">当前没有匹配词条。</p>';
+  function updateCount(){
+   const count=started().length;
+   $('#picked-count').textContent=`本轮已选 ${count} 项，可跨单元和题型选词。`;
+   $('#start').disabled=!historyReady||count===0;
+   $('#clear-picked').disabled=!count;
+   $('#pick-visible').disabled=showPicked||!rows.some(q=>!picked.has(q.id));
+  }
+  list.onchange=e=>{const box=e.target;if(!box.matches('[data-pick]'))return;box.checked?picked.add(box.dataset.pick):picked.delete(box.dataset.pick);savePreferences();if(showPicked)refresh();else updateCount();};
+  $('#pick-visible').onclick=()=>{for(const q of rows)picked.add(q.id);savePreferences();refresh();};
+  $('#clear-picked').onclick=()=>{picked.clear();savePreferences();refresh();};
+  updateCount();
+ }
+ $('#picker-query').oninput=e=>{pickerQuery=e.target.value;refresh();};
+ $('#show-picked').onchange=e=>{showPicked=e.target.checked;pickerQuery='';$('#picker-query').value='';refresh();};
+ refresh();
+}
 const $=s=>root.querySelector(s),today=at=>{const d=new Date(at);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 const toast=m=>{document.querySelector('#toast').textContent=m;setTimeout(()=>document.querySelector('#toast').textContent='',5000);};
 const active=()=>currentSession&&!currentSession.endedAt;
@@ -18,7 +57,7 @@ function closeSession(reason){if(!active())return;stopAudio();const value=update
 function leave(destination,reason){if(closing)return;closing=true;try{closeSession(reason);}finally{closing=false;destination();window.scrollTo(0,0);}}
 function top(){const count=history.filter(a=>today(a.at)===today(Date.now())).length;return `<header class="study-top"><a class="brand" href="./">晨光复习<small>DAWN ENGLISH REVIEW</small></a><div class="study-edition">上海 · 六年级上 <span>今日 ${count} 次作答</span></div><nav class="study-nav" aria-label="学习导航">${active()?'<button class="button light" id="round-home">返回首页</button><button class="button light end-round" id="end-round">结束本轮复习</button>':''}<button class="button light" id="records">学习记录</button></nav></header><p id="storage-status" class="storage-status" role="status" ${storageError?'':'hidden'}>${esc(storageError)}</p>`;}
 function bindTop(){$('.brand').onclick=e=>{e.preventDefault();leave(home,'home');};$('#round-home')?.addEventListener('click',()=>leave(home,'home'));$('#end-round')?.addEventListener('click',()=>leave(finish,'early-end'));$('#records').onclick=()=>leave(records,'records');}
-function footer(){return '<p class="study-footer">☀　先跟读，再默写；错过的词，会回来找你。 · v0.4.0</p>';}
+function footer(){return '<p class="study-footer">晨光复习 · v0.4.1</p>';}
 const termTopics=['基数词','月份','星期','专有名词','语法术语'];
 function home(){
  root.dataset.view='home';stopAudio();phase='start';
@@ -33,15 +72,57 @@ function home(){
  for(const b of root.querySelectorAll('[data-mode]'))b.onclick=()=>{selection.mode=selection.mode===b.dataset.mode?'all':b.dataset.mode;home();};
  for(const b of root.querySelectorAll('[data-letter]'))b.onclick=()=>{selection.letter=b.dataset.letter;home();};
  for(const b of root.querySelectorAll('[data-term]'))b.onclick=()=>{selection.term=selection.term===b.dataset.term?'all':b.dataset.term;home();};
- $('#study-unit')?.addEventListener('change',e=>selection.unit=e.target.value);$('#study-topic')?.addEventListener('change',e=>selection.topic=e.target.value);$('#study-size').onchange=e=>selection.size=Number(e.target.value);$('#study-all').onchange=e=>selection.all=e.target.checked;$('#start').onclick=start;bindTop();
+ const planner=$('.study-planner');
+ planner.insertAdjacentHTML('beforeend',pickerMarkup()+`<fieldset class="round-method"><legend>学习方式</legend><label><input type="radio" name="round-method" value="direct" ${method==='direct'?'checked':''}> 直接默写</label><label><input type="radio" name="round-method" value="review" ${method==='review'?'checked':''}> 先巩固，再默写</label><p class="scope-note">先巩固会查看本轮词汇和释义，可逐组跟读，再集中默写。</p></fieldset>`);
+ planner.append($('#start'));
+ const customRound=custom&&canPick();
+ for(const id of ['study-size','study-all'])$('#'+id).closest('label').hidden=customRound;
+ $('.round-method').hidden=!pool.some(isDictation)&&!customRound;
+ for(const radio of root.querySelectorAll('[name="round-method"]'))radio.onchange=e=>{method=e.target.value;savePreferences();};
+ function changeFilter(e,key){selection[key]=e.target.value;const id=e.target.id;home();$('#'+id)?.focus({preventScroll:true});}
+ $('#study-unit')?.addEventListener('change',e=>changeFilter(e,'unit'));$('#study-topic')?.addEventListener('change',e=>changeFilter(e,'topic'));
+ $('#study-size').onchange=e=>selection.size=Number(e.target.value);$('#study-all').onchange=e=>selection.all=e.target.checked;
+ $('#start').onclick=start;bindPicker(pool);bindTop();
 }
-function start(){if(!historyReady)return;const pool=reviewPool(content.exercises,selection);run=expandPlan(plan(pool,history,selection.size,selection.all));if(!run.length){toast('当前范围没有新题或待巩固项，可切换题型或开启全面复习。');return;}index=0;round=[];speed=.75;currentSession={id:crypto.randomUUID(),startedAt:new Date().toISOString(),releaseId:content.releaseId,hintDifficulty:content.learningSettings?.hintDifficulty||'medium'};const value=updateSession();persist(()=>saveSession(value));nextQuestion();}
-function nextQuestion(){stopAudio();answer='';result=null;assisted=false;phase=run[index].compound&&run[index].segmentIndex>0?'answer':['word','phrase'].includes(run[index].mode)?'read':'answer';renderQuestion();}
+function start(){
+ if(!historyReady)return;
+ const customRound=custom&&canPick();
+ const groups=customRound?selectedPlan(content.exercises,picked):plan(reviewPool(content.exercises,selection),history,selection.size,selection.all);
+ run=expandPlan(groups);
+ if(!run.length){toast(customRound?'请先选择本轮要复习的词条。':'当前范围没有新题或待巩固项，可以切换范围或包含已掌握项。');return;}
+ index=0;round=[];speed=.75;previewIndex=0;
+ preview=method==='review'?run.filter(q=>isDictation(q)&&(!q.compound||q.segmentIndex===0)):[];
+ currentSession={id:crypto.randomUUID(),startedAt:new Date().toISOString(),releaseId:content.releaseId,hintDifficulty:content.learningSettings?.hintDifficulty||'medium',method:preview.length?'review':'direct'};
+ const value=updateSession();persist(()=>saveSession(value));
+ if(preview.length)renderPreview();else nextQuestion();
+ window.scrollTo(0,0);
+}
+function nextQuestion(){stopAudio();answer='';result=null;assisted=false;phase='answer';renderQuestion();}
+function renderPreview(){
+ stopAudio();phase='read';root.dataset.view='practice';
+ const q=preview[previewIndex],last=previewIndex===preview.length-1;
+ const texts=q.groupSegments?.map(part=>part.speechText||part.answers[0])||[q.speechText||q.answers[0]];
+ prepareAudio(texts);
+ root.innerHTML=top()+`<main class="practice"><div class="practice-meta"><span>先巩固 · ${esc(unitName(q.unit))}</span><span>第 ${previewIndex+1} / ${preview.length} 组</span></div><div class="practice-layout"><aside class="round-sidebar"><p class="eyebrow">本轮默写</p><strong class="round-total">${run.length}</strong><p class="round-caption">项，巩固后开始作答</p></aside><div class="practice-stage reading-stage"><section class="practice-main">${readingCard(q)}${audioControls()}<div class="preview-actions"><button type="button" class="button light" id="review-prev" ${previewIndex?'':'disabled'}>上一组</button><button type="button" class="button primary large" id="read-done">${last?'开始默写':'下一组'}</button></div></section></div></div></main>`+footer();
+ bindTop();bindAudio(q,texts);
+ $('#review-prev').onclick=()=>{previewIndex--;renderPreview();$('#review-prev:not(:disabled), #read-done')?.focus();};
+ $('#read-done').onclick=()=>{if(last){nextQuestion();return;}previewIndex++;renderPreview();$('#read-done').focus({preventScroll:true});};
+}
+function bindAudio(q,texts=[q.speechText||q.answers[0]]){
+ if(!$('#audio'))return;
+ const status=message=>{const el=$('#audio-status');if(el)el.textContent=message;};
+ function play(source){
+  const recalling=phase==='answer';
+  if(recalling){assisted=true;$('.practice-note').textContent='已使用语音提示，本题按提示作答记录。';}
+  speakSequence(texts,speed,i=>root.querySelectorAll('[data-audio-part]').forEach(el=>el.classList.toggle('speaking',Number(el.dataset.audioPart)===i)),status,{source,onStatus:status});
+  (recalling?$('#answer-input'):$('#read-done'))?.focus({preventScroll:true});
+ }
+ $('#audio').onclick=()=>play();$('#audio-system').onclick=()=>play('system');$('#speed').onchange=e=>speed=Number(e.target.value);
+}
 function audioControls(){return '<div class="audio-row"><button type="button" id="audio" class="button circle">有道语音</button><button type="button" id="audio-system" class="button light" title="使用设备的美式语音">系统语音</button><label>速度<select id="speed"><option value="1" '+(speed===1?'selected':'')+'>正常</option><option value="0.75" '+(speed===.75?'selected':'')+'>慢速</option></select></label></div><p id="audio-status" class="audio-status" role="status" aria-live="polite"></p>';}
 function sidebar(){const s=roundSummary(round,run.length);return `<aside class="round-sidebar"><p class="eyebrow">本轮学习</p><strong class="round-total">${s.completed}<small> / ${s.planned}</small></strong><p class="round-caption">已完成作答</p><dl class="round-stats"><div><dt>独立答对</dt><dd>${s.independent}</dd></div><div><dt>答错</dt><dd>${s.wrong}</dd></div><div><dt>使用提示</dt><dd>${s.assisted}</dd></div></dl><div class="round-progress"><span>本轮进度</span><b>${Math.round(s.completed/s.planned*100)}%</b><div class="progress-track"><span style="width:${s.completed/s.planned*100}%"></span></div><small>可以随时结束，已答题目自动保留。</small></div></aside>`;}
 function renderQuestion(){root.dataset.view="practice";const q=run[index],meanings=wordMeanings(q,content);if(['word','phrase','term'].includes(q.mode))prepareAudio(phase==='read'&&q.groupSegments?q.groupSegments.map(p=>p.speechText||p.answers[0]):[q.mode==='term'?q.prompt:q.speechText||q.answers[0]]);root.innerHTML=top()+`<main class="practice"><div class="practice-meta"><span>▣　${esc(content.units?.find(v=>v.id===q.unit)?.name||q.unit)} · ${names[q.mode]}</span><span>第 ${index+1} / ${run.length} 题</span></div><div class="practice-layout">${sidebar()}<div class="practice-stage ${phase==='read'?'reading-stage':'answer-stage'}">${phase!=='read'?'<section class="recall-cover" aria-label="回忆区"><span class="recall-icon" aria-hidden="true">☀</span><h2>'+ (phase==='result'?'再看一遍，加深印象':'默写中，答案已隐藏') +'</h2><p>'+(phase==='result'?'答案与讲解在右侧':'提交后会重新显示')+'</p></section>':''}<section class="practice-main">${compoundNotice(q)}<p class="eyebrow">${phase==='read'?'先听，再读，记住它。':phase==='result'?'看懂这一次，下次就更稳。':'主动回忆 · 第 '+(index+1)+' 题'}</p>${phase==='read'?`${readingCard(q)}${audioControls()}<button class="button primary large" id="read-done">我读好了，进入默写</button>`:`<h1 class="task-title">${q.mode==='pos'?'语境里的词性':q.mode==='family'?'词形小练习':q.mode==='term'?'语法术语 · 选中文含义':'默写小考察'}</h1>${['word','phrase'].includes(q.mode)?'<p class="meaning-label">'+(q.mode==='word'?'单词中文释义':'短语中文释义')+'</p>':''}<h2 class="question-prompt ${['pos','term'].includes(q.mode)?'english-prompt':''}">${esc(['word','phrase'].includes(q.mode)?chineseMeaning(q,content):q.prompt)}</h2>${q.mode==='pos'?`<p class="muted">判断句中 ${esc(q.target||'目标词')} 的词性</p>`:''}${phase==='result'?`<div class="answer-result ${result.correct?'correct':'incorrect'}" role="status"><strong>${result.correct?(assisted?'借助提示答对':'回答正确'):'这道题再巩固一下'}</strong><p>你的答案：${esc(answer||'（空白）')}</p><p>参考答案：<b>${q.answers.map(esc).join(' / ')}</b></p>${q.explanation?`<p>${esc(q.explanation)}</p>`:''}</div><button class="button primary large" id="next">${index+1===run.length?'完成本轮':run[index+1]?.groupId&&run[index+1].groupId===q.groupId?'下一条表达':'下一题'}</button>`:`<form id="answer-form">${q.choices?`<div class="answer-options">${q.choices.map(c=>`<button class="answer-option" type="button" data-choice="${esc(c)}" aria-pressed="false">${esc(c)}</button>`).join('')}</div><input name="answer" type="hidden" value="">`:`<label class="answer-label" for="answer-input">看中文，填写英文</label><input class="answer-input" id="answer-input" name="answer" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="在这里输入答案" required>`}${['word','phrase'].includes(q.mode)?audioControls():''}${['word','phrase'].includes(q.mode)&&meanings.length>1?'<div class="word-meaning-help"><button type="button" class="text-button" id="word-meaning-toggle" aria-expanded="false" aria-controls="word-meanings">查看逐词中文释义</button><div id="word-meanings" hidden></div></div>':''}<div class="hint-text" id="hint-text" aria-live="polite"></div><div class="answer-controls"><button type="button" class="button light" id="hint">给我一点提示</button><button class="button primary large" type="submit">提交答案</button></div></form>`}`}</section></div></div><p class="fineprint practice-note">${assisted?'使用提示会单独记录，不计入独立掌握。':'本轮答案和提示难度固定；未作答的题目不计入统计。'}${storageError?' '+esc(storageError):''}</p></main>`+footer();bindTop();
- if($('#audio')){const audioStatus=message=>{const el=$('#audio-status');if(el)el.textContent=message;};const read=source=>{const recalling=phase==='answer';if(recalling){assisted=true;root.querySelector('.practice-note').textContent='已使用语音提示，本题按提示作答记录。';}const texts=!recalling&&q.groupSegments?q.groupSegments.map(s=>s.speechText||s.answers[0]):[q.speechText||q.answers[0]];speakSequence(texts,speed,i=>root.querySelectorAll('[data-audio-part]').forEach(el=>el.classList.toggle('speaking',Number(el.dataset.audioPart)===i)),audioStatus,{source,onStatus:audioStatus});(recalling?$('#answer-input'):$('#read-done'))?.focus({preventScroll:true});};$('#audio').onclick=()=>read();$('#audio-system').onclick=()=>read('system');$('#speed').onchange=e=>speed=Number(e.target.value);}
- if(phase==='read')$('#read-done').onclick=()=>{stopAudio();phase='answer';renderQuestion();};
+ bindAudio(q);
  if(phase==='answer'){
   for(const b of root.querySelectorAll('[data-choice]'))b.onclick=()=>{root.querySelectorAll('[data-choice]').forEach(n=>n.setAttribute('aria-pressed',String(n===b)));$('#answer-form').elements.answer.value=b.dataset.choice;};
   $('#hint').onclick=()=>{assisted=true;$('#hint').disabled=true;$('#hint-text').innerHTML=['pos','term'].includes(q.mode)?'想一想：这个术语或目标词表示什么？':`<span class="hint-caption">提示（${levels[currentSession.hintDifficulty]}）：</span>`+makeHint(q.answers[0],currentSession.hintDifficulty).split('   ').map(w=>'<span class="hint-word">'+esc(w)+'</span>').join(' ');};
