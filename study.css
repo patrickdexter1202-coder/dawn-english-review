@@ -81,3 +81,20 @@
  .study-body .finish{padding:20px 0}.study-body .finish-count{margin:18px 0 12px}.study-body .finish-count b{font-size:65px}
  .study-body #study-app[data-view=records]{overflow:hidden}.study-body .records-page{display:flex;flex-direction:column;flex:1;min-height:0;margin:12px auto 16px}.study-body .records-page .section-heading{margin-bottom:10px}.study-body .records-page h1{font-size:29px}.study-body .records-page .eyebrow{margin:0 0 6px}.record-delete-tools{margin:10px 0}.study-body .records-page .filter-bar{margin:6px 0 12px}.study-body #records-list{min-height:0;overflow:auto;overscroll-behavior:contain}.study-body .session-record{margin:0 0 12px;padding:14px 18px}
 }
+
+/* Daily practice */
+.study-tracks:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:24px}
+.study-tracks button{display:flex;align-items:center;gap:20px;border:1px solid #fff;border-radius:23px;padding:22px 30px;text-align:left;background:#ffffff70;font-size:29px}
+.study-tracks svg{width:36px}
+.study-tracks small{display:block;font-size:16px;margin-top:6px}
+.study-tracks [aria-pressed=true]{background:linear-gradient(120deg,#2359df,#4276ed);color:white;box-shadow:0 9px 25px #356bed26}
+.study-tracks [aria-pressed=false]:hover{background:#fffc}
+
+.daily-record {margin:14px 0 20px;overflow-wrap:anywhere}
+.daily-record > div {border-top:1px solid var(--line);padding:12px}
+.daily-record p{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 10px}
+@media(max-width:680px){
+ .study-tracks button{justify-content:center;text-align:center;font-size:21px;padding:16px 4px;border-radius:16px}
+ .study-tracks svg{display:none}
+ .study-tracks small{font-size:13px}
+}
