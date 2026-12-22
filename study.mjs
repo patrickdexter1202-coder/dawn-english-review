@@ -152,7 +152,7 @@ function todayCount(){
 }
 function top(){return `<header class="study-top"><a class="brand" href="./">晨光复习<small>DAWN ENGLISH REVIEW</small></a><div class="study-edition">上海 · 六年级上 <span>今日 ${todayCount()} 次作答</span></div><nav class="study-nav" aria-label="学习导航">${active()?'<button class="button light" id="round-home">返回首页</button><button class="button light end-round" id="end-round">结束本轮复习</button>':''}<button class="button light" id="records">学习记录</button></nav></header><p id="storage-status" class="storage-status" role="status" ${storageError?'':'hidden'}>${esc(storageError)}</p>`;}
 function bindTop(){$('.brand').onclick=e=>{e.preventDefault();leave(home,'home');};$('#round-home')?.addEventListener('click',()=>leave(home,'home'));$('#end-round')?.addEventListener('click',()=>leave(finish,'early-end'));$('#records').onclick=()=>leave(records,'records');}
-function footer(){return '<p class="study-footer">晨光复习 · v0.5.1</p>';}
+function footer(){return '<p class="study-footer">晨光复习 · v0.5.2</p>';}
 const termTopics=['基数词','月份','星期','专有名词','语法术语'];
 function dailyRuns(){
  return sessionHistory.filter(s=>s.method==='daily-v1'&&s.daily).map(s=>s.daily);
