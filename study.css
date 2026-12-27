@@ -83,7 +83,7 @@
 }
 
 /* Daily practice */
-.study-tracks:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:24px}
+.study-tracks:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:24px}
 .study-tracks button{display:flex;align-items:center;gap:20px;border:1px solid #fff;border-radius:23px;padding:22px 30px;text-align:left;background:#ffffff70;font-size:29px}
 .study-tracks svg{width:36px}
 .study-tracks small{display:block;font-size:16px;margin-top:6px}
@@ -93,8 +93,10 @@
 .daily-record {margin:14px 0 20px;overflow-wrap:anywhere}
 .daily-record > div {border-top:1px solid var(--line);padding:12px}
 .daily-record p{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 10px}
-@media(max-width:680px){
- .study-tracks button{justify-content:center;text-align:center;font-size:21px;padding:16px 4px;border-radius:16px}
+@media(max-width:970px){.study-tracks button{padding:18px 12px;font-size:24px;gap:10px}.study-tracks svg{width:26px}.study-tracks small{font-size:14px}}
+@media(max-width:760px){
+ .study-tracks:not([hidden]){gap:6px;margin-bottom:16px}
+ .study-tracks button{justify-content:center;text-align:center;font-size:clamp(16px,4.6vw,21px);padding:15px 1px;border-radius:16px}
  .study-tracks svg{display:none}
- .study-tracks small{font-size:13px}
+ .study-tracks small{display:none}
 }

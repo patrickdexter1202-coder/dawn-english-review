@@ -152,7 +152,7 @@ function todayCount(){
 }
 function top(){return `<header class="study-top"><a class="brand" href="./">晨光复习<small>DAWN ENGLISH REVIEW</small></a><div class="study-edition">上海 · 六年级上 <span>今日 ${todayCount()} 次作答</span></div><nav class="study-nav" aria-label="学习导航">${active()?'<button class="button light" id="round-home">返回首页</button><button class="button light end-round" id="end-round">结束本轮复习</button>':''}<button class="button light" id="records">学习记录</button></nav></header><p id="storage-status" class="storage-status" role="status" ${storageError?'':'hidden'}>${esc(storageError)}</p>`;}
 function bindTop(){$('.brand').onclick=e=>{e.preventDefault();leave(home,'home');};$('#round-home')?.addEventListener('click',()=>leave(home,'home'));$('#end-round')?.addEventListener('click',()=>leave(finish,'early-end'));$('#records').onclick=()=>leave(records,'records');}
-function footer(){return '<p class="study-footer">晨光复习 · v0.5.2</p>';}
+function footer(){return '<p class="study-footer">晨光复习 · v0.6.0</p>';}
 const termTopics=['基数词','月份','星期','专有名词','语法术语'];
 function dailyRuns(){
  return sessionHistory.filter(s=>s.method==='daily-v1'&&s.daily).map(s=>s.daily);
@@ -163,7 +163,7 @@ function dailyRecord(session, removable=true){
  const time=at=>new Date(at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});
  const clean=value=>esc(String(value||'未答').replace(/[\[\]]/g,''));
  return `<details class="session-record daily-record"><summary>
-   <span>${esc(r.date)} · 综合练习 · 第 ${Number(r.round)||1} 轮<small>${r.custom?'自选':'推荐'} · ${r.early?'提前结束':r.endedAt?'完整完成':'已保存进度'} · ${r.attempts.length}/${r.ids.length} 组</small></span>
+   <span>${esc(r.date)} · ${r.sectionName?esc(r.sectionName)+'专项':'综合练习'}${r.unit==='S'?' · Starter':r.unit?' · Unit '+Number(r.unit):''} · 第 ${Number(r.round)||1} 轮<small>${r.custom?'自选':'推荐'} · ${r.early?'提前结束':r.endedAt?'完整完成':'已保存进度'} · ${r.attempts.length}/${r.ids.length} 组</small></span>
    <span>${marks.length?'首答 '+marks.filter(Boolean).length+'/'+marks.length:'暂无计分题'}</span></summary>
    ${removable?`<button class="text-button delete-session" data-delete-session="${esc(session.id)}">删除本轮记录</button>`:''}
    ${r.attempts.map(a=>`<div><strong>${esc(a.title)}${r.reviews.includes(a.id)?' · 复习':''} · ${esc(time(a.at))}</strong>
@@ -174,25 +174,27 @@ function dailyRecord(session, removable=true){
    </div>`).join('')}</details>`;
 }
 
-function tracks(daily){
+function tracks(daily,focus=false){
  const icon=d=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="${d}"/></svg>`;
  return `<nav class="study-tracks" aria-label="学习模式">
    <button id="words-start" aria-pressed="${!daily}">${icon('M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4M12 21h10')}<span>单词默写<small>跟读、短语与词形</small></span></button>
-   <button id="daily-start" aria-pressed="${daily}" ${historyReady?'':'disabled'}>${icon('M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14')}<span>综合练习<small>推荐套题或自选组合</small></span></button>
+   <button id="focus-start" aria-pressed="${focus}" ${historyReady?'':'disabled'}>${icon('M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z')}<span>分类复习<small>语法、阅读、小练习与写作</small></span></button>
+   <button id="daily-start" aria-pressed="${daily&&!focus}" ${historyReady?'':'disabled'}>${icon('M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14')}<span>综合练习<small>推荐套题或自选组合</small></span></button>
  </nav>`;
 }
 
-async function startDaily(){
- const button=$('#daily-start');
+async function startDaily(event){
+ const button=event.currentTarget,focus=button.id==='focus-start';
  button.disabled=true;
  try{
    const {openDaily}=await import('./daily-view.mjs');
    if(!button.isConnected)return;
    stopAudio();phase='daily';root.dataset.view='home';
-   root.innerHTML=top()+'<main class="study-home">'+tracks(true)+'<div id="daily-host"></div></main>'+footer();
+   root.innerHTML=top()+'<main class="study-home">'+tracks(true,focus)+'<div id="daily-host"></div></main>'+footer();
    bindTop();
    $('#words-start').onclick=home;
-   openDaily({host:$('#daily-host'),runs:dailyRuns(),today,esc,record:dailyRecord,releaseId:content.releaseId,
+   $(focus?'#daily-start':'#focus-start').onclick=startDaily;
+   openDaily({focusMode:focus,host:$('#daily-host'),runs:dailyRuns(),today,esc,record:dailyRecord,releaseId:content.releaseId,
     setPlanning:value=>{$('.study-tracks').hidden=!value;root.dataset.view=value?'home':'daily';},
     close:()=>leave(home,'home'),
     save:s=>{
@@ -231,7 +233,7 @@ function home(){
  function changeFilter(e,key){selection[key]=e.target.value;const id=e.target.id;home();$('#'+id)?.focus({preventScroll:true});}
  $('#study-unit')?.addEventListener('change',e=>changeFilter(e,'unit'));$('#study-topic')?.addEventListener('change',e=>changeFilter(e,'topic'));
  $('#study-size').onchange=e=>selection.size=Number(e.target.value);$('#study-all').onchange=e=>selection.all=e.target.checked;
- $('#daily-start').onclick=startDaily;$('#start').onclick=start;bindPicker(pool);bindTop();
+ $('#focus-start').onclick=startDaily;$('#daily-start').onclick=startDaily;$('#start').onclick=start;bindPicker(pool);bindTop();
 }
 function start(){
  if(!historyReady)return;

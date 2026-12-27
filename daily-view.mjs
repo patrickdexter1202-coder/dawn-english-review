@@ -1,4 +1,4 @@
-import { grade, optionsFor, planPractice, recentSkills, reviewQueue, score, skills, tasks, topics, practiceSettings, describePractice, finishedToday, limits } from './daily.mjs';
+import { grade, optionsFor, planPractice, recentSkills, reviewQueue, score, skills, tasks, lessons, practiceUnits, unitName, unitTopic, practiceSettings, describePractice, finishedToday, unitLimits, sections, sectionStats, unitFocus } from './daily.mjs';
 
 const plain = value => value.replace(/[\[\]]/g, '');
 const checks = ['写到了题目要求的内容', '检查了主语、动词和词尾', '检查了大写、拼写和标点'];
@@ -17,6 +17,16 @@ export function makeAttempt(task, values, at, day) {
 
 const settingsKey = 'dawn-review-daily-preferences-v1';
 const standardMix = {spell:1, sound:1, bank:1, grammar:1, sentence:1, cloze:1, read:1, write:1};
+const focusHints={
+  g:unitFocus,
+  m:['实验课选词与活动拼写','家庭聚会与视频通话','烹饪步骤与饮食搭配','运动装备与安全建议','救助小猫与动物保护色','旅行搭配与交通建议'],
+  r:['课表与校园活动','家务分工与健康建议','甜点做法与美食节','运动会通知与比分','农场产量与动物园导览','行程时间与计划变更'],
+  w:['介绍喜欢的一节课','描写家庭庆祝场景','为午餐搭配食物','报道接力赛','介绍动物朋友','设计上海一日游']
+};
+const defaultSizes={g:5,r:2,m:5,w:1};
+const starterHints={g:'代词、冠词与基础问句',r:'购物、天气、校园、家庭与电影',m:'自我介绍、学习用品与时间安排',w:'新同学、学习计划与电影短评'};
+const lessonUnit = row => lessons[row.lesson]?.[0].unit;
+const overviewHints={g:'词形、选择与句型',r:'短文选择与简答',m:'拼写、选词与填空',w:'主题练笔与例文自查'};
 
 function loadSettings() {
   try {
@@ -31,10 +41,12 @@ function quantities(max, value, min=0) {
     .map(n => `<option ${n===value?'selected':''}>${n}</option>`).join('');
 }
 
-export function openDaily({ host, runs, save, close, esc, today, record, releaseId, setPlanning }) {
+export function openDaily({ focusMode=false, host, runs, save, close, esc, today, record, releaseId, setPlanning }) {
   let run;
   let retry = false;
   let settings = loadSettings();
+  const plan = () => planPractice(runs,day(),{...settings,section:focusMode ? settings.section||'g' : ''});
+  const label = row => sections[row.section] || (row.custom?'自选组合':'推荐套题');
   let storageWarning = '';
   const day = () => today(Date.now());
   const get = selector => host.querySelector(selector);
@@ -48,10 +60,31 @@ export function openDaily({ host, runs, save, close, esc, today, record, release
   }
 
   function begin() {
-    run = planPractice(runs, day(), settings);
+    run = plan();
     if (!run.ids.length) return;
     retry = false;
     render();
+  }
+
+  function focusPicker(unit, section, planned) {
+    const stats=sectionStats(runs,unit);
+    const total=Object.values(stats).reduce((n,row)=>n+row.total,0);
+    const range=unitName(unit)+(unit?' · '+unitTopic(unit):'');
+    const tiles=Object.entries(sections).map(([key,name])=>{
+      const {total,tried,unseen}=stats[key];
+      const hint=unit==='S'?starterHints[key]:unit?focusHints[key][unit-1]:overviewHints[key];
+      return `<button data-section="${key}" aria-pressed="${section===key}">
+        <span>${name}<small>${total} 组</small></span>
+        <small class="focus-topic">${hint}</small>
+        <small class="focus-progress">已练 ${tried} · 未练 ${unseen}</small>
+      </button>`;
+    }).join('');
+    const max=Math.min(20,stats[section].total);
+    return `<div class="focus-range" role="status"><strong>${range}</strong>题库共 ${total} 组</div>
+      <div class="focus-tiles">${tiles}</div>
+      <div class="scope-detail"><p>本轮 · ${unitName(unit)} · ${sections[section]}</p>
+        <label>每轮<select id="focus-size" aria-label="分类练习组数">${quantities(max,planned.ids.length,1)}</select>组</label>
+      </div>`;
   }
 
   function planner() {
@@ -59,55 +92,70 @@ export function openDaily({ host, runs, save, close, esc, today, record, release
     host.className='daily-plan';
     const date = day();
     const complete = finishedToday(runs, date);
-    const {custom, counts, goal} = settings;
-    const planned = planPractice(runs, date, settings);
+    const {custom, counts, goal,unit} = settings;
+    const section=settings.section||'g';
+    const planned=plan();
+    const limits=unitLimits(unit);
+    const amount=Math.min(5,limits.spell);
     const resume = !!planned.sessionId;
     const previous = [...runs].reverse().find(r => r.endedAt && !r.early && (r.finishedDay ?? r.date) === date);
     const detail = describePractice(planned.ids);
-    const title = planned.custom ? '自选组合' : 'Unit ' + (planned.lesson%6+1) + ' · ' + topics[planned.lesson%6];
+    const title = planned.custom ? label(planned)+(planned.unit?' · '+unitName(planned.unit):'') : unitName(lessonUnit(planned))+' · '+unitTopic(lessonUnit(planned));
+    const passages=planned.ids.map(id=>tasks[id].title).filter(Boolean);
     const types = Object.keys(skills);
     const summary = types.map(type => {
       const n = planned.ids.filter(id => tasks[id].type === type).length;
       return n ? `<li>${skills[type]}<b>× ${n}</b></li>` : '';
     }).join('');
+    const unitBar = `<div class="unit-strip" role="group" aria-label="练习单元">
+      ${practiceUnits.map(i=>`<button data-unit="${i}" aria-pressed="${unit===i}">${unitName(i)}<small>${unitTopic(i)}</small></button>`).join('')}
+    </div>`;
     host.innerHTML=`<style>${dailyStyles}</style>
       <div class="plan-head">
-        <h1>今日综合练习</h1>
+        <h1>${focusMode?'分类复习':'今日综合练习'}</h1>
         <div class="plan-goal">
           <label>每日目标<select id="daily-goal" aria-label="每日目标轮数">${quantities(10,goal,1)}</select>轮</label>
           <span>已完成 ${complete} 轮${complete>=goal?' · 已达标':''}</span>
         </div>
       </div>
+      ${resume?'':unitBar}
       <div class="plan-panel">
         ${resume ? `<p>上轮进度 · ${esc(planned.date)} · 已提交 ${planned.attempts.length} / ${planned.ids.length} 组</p>` :
-        `<div class="plan-switch">
+        focusMode ? focusPicker(unit,section,planned) : `<div class="plan-switch">
           <button id="balanced" aria-pressed="${!custom}">推荐套题</button>
           <button id="custom-mix" aria-pressed="${custom}">自选组合</button>
         </div>`}
-        ${custom && !resume ? `<div class="plan-tools">
+        ${focusMode&&!resume ? `<ul class="plan-list">${summary}</ul>` : custom && !resume ? `<div class="plan-tools">
           <span>每轮各做几组？选 0 可跳过。</span>
-          <button id="spelling-only">音标专项 · 5 题</button>
+          <button id="spelling-only">音标专项 · ${amount} 题</button>
           <button id="mix-reset">恢复默认</button>
           <button id="mix-clear">全部清零</button>
         </div>
         <div class="plan-inputs">${types.map(type => `<label>
-          <span>${skills[type]}${type==='bank'?'<small>每组 3 空</small>':type==='read'?'<small>每组 2 题</small>':''}</span>
-          <select data-count="${type}" aria-label="${skills[type]}组数">${quantities(limits[type],counts[type])}</select>
+          <span>${skills[type]}${type==='bank'?'<small>每组 3 空</small>':type==='read'?'<small>每组 '+(unit==='S'?'5':unit?'2':'2 或 5')+' 题</small>':''}</span>
+          <select data-count="${type}" aria-label="${skills[type]}组数">${quantities(limits[type],Math.min(limits[type],counts[type]))}</select>
         </label>`).join('')}</div>` :
         `<h2>${title}</h2><ul class="plan-list">${summary}</ul>`}
+        ${passages.length?`<p class="plan-note">Starter 阅读改编 · ${passages.join("、")}</p>`:""}
         <div class="plan-total">
-          <div aria-live="polite"><strong>${detail ? planned.ids.length+' 组 · '+detail : '请至少选一组题'}</strong>
-          <p>${planned.reviews.length?'含 '+planned.reviews.length+' 组到期复习。':''}${planned.custom?'按所选数量出题，优先复习到期错题。':'24 套依次轮换，每天最多加 2 组到期错题。'}</p></div>
-          <button id="begin-daily" class="button primary large" ${detail?'':'disabled'}>${resume?'继续上轮':complete>=goal?'再练一轮':complete?'开始下一轮':'开始综合练习'} →</button>
+          <div aria-live="polite"><strong>${detail ? (planned.section?'本轮 ':'')+planned.ids.length+' 组 · '+detail : '请至少选一组题'}</strong>
+          <p>${planned.reviews.length?'含 '+planned.reviews.length+' 组到期复习。':''}${planned.section?'优先复习到期错题，再选没做过或较久没练的题。':planned.custom?'按所选数量出题，优先复习到期错题。':(planned.unit?'本单元 4 套':lessons.length+' 套')+'依次轮换，每天最多加 2 组到期错题。'}</p></div>
+          <button id="begin-daily" class="button primary large" ${detail?'':'disabled'}>${resume?'继续上轮':complete>=goal?'再练一轮':complete?'开始下一轮':focusMode?'开始分类复习':'开始综合练习'} →</button>
         </div>
         ${resume ? '<button class="text-button" id="end-previous">提前结束上轮，重新选题</button>' : ''}
         ${previous ? '<button class="text-button" id="last-report">查看上轮小结</button>' : ''}
         <p class="plan-note">${storageWarning || '本机记住题型和每日目标。完成目标后仍可加练。'}</p>
       </div>`;
     get('#daily-goal').onchange = e => updateSettings({goal:Number(e.target.value)}, '#daily-goal');
+    for(const el of host.querySelectorAll('[data-unit]'))el.onclick=()=>updateSettings({unit:el.dataset.unit==='S'?'S':Number(el.dataset.unit)},'[data-unit="'+el.dataset.unit+'"]');
+    for(const el of host.querySelectorAll('[data-section]'))el.onclick=()=>{
+      const key=el.dataset.section;
+      if(key!==section)updateSettings({section:key,size:defaultSizes[key]},'[data-section="'+key+'"]');
+    };
+    if(get('#focus-size'))get('#focus-size').onchange=e=>updateSettings({section,size:Number(e.target.value)},'#focus-size');
     const actions = {
       '#balanced':{custom:false}, '#custom-mix':{custom:true},
-      '#mix-clear':{counts:{}}, '#mix-reset':{counts:standardMix}, '#spelling-only':{counts:{spell:5}},
+      '#mix-clear':{counts:{}}, '#mix-reset':{counts:standardMix}, '#spelling-only':{counts:{spell:amount}},
     };
     for (const [selector, change] of Object.entries(actions)) {
       if (get(selector)) get(selector).onclick = () => updateSettings(change, selector);
@@ -139,16 +187,19 @@ export function openDaily({ host, runs, save, close, esc, today, record, release
   }
 
   function fields(task) {
-    const bank = task.type === 'bank';
-    const choices = task.fields[0]?.choices;
-    const options = choices && optionsFor(choices, run.date, task.id);
+    const bank = task.type === 'bank'||!!task.wordBox;
+    const options = bank && optionsFor(task.fields[0].choices,run.date,task.wordBox?task.id+'-bank':task.id);
     const intro = bank ? `<p class="daily-bank">${options.map(esc).join(' · ')}<small>每词限用一次，多一个选项。</small></p>` : '';
     return intro + `<div class="${bank ? 'daily-blanks' : ''}">` + task.fields.map((field, i) => {
       const attrs = `name="answer${i}" aria-label="${esc(field.label)}" required`;
       let control;
       if (bank) {
         control = `<select ${attrs}><option value="">选词</option>${options.map(v => `<option>${esc(v)}</option>`).join('')}</select>`;
+      } else if (field.choices && task.title) {
+        const choices=optionsFor(field.choices,run.date,task.id+'-'+i);
+        control=`<select ${attrs}><option value="">请选择</option>${choices.map(v=>`<option>${esc(v)}</option>`).join('')}</select>`;
       } else if (field.choices) {
+        const options=optionsFor(field.choices,run.date,task.id);
         control = '<div class="daily-options">' + options.map((v, j) =>
           `<label><input type="radio" required name="answer${i}" value="${esc(v)}"><span>${String.fromCharCode(65 + j)}</span><span>${markSound(esc(v))}</span></label>`
         ).join('') + '</div>';
@@ -188,7 +239,7 @@ export function openDaily({ host, runs, save, close, esc, today, record, release
         <p>${esc(f.clue)}</p></div>`).join('')}</div>
       ${review ? '<p>订正 · ' + review.values.map(v => esc(plain(v || '未答'))).join(' / ') + ' · ' + (review.marks.every(Boolean) ? '已答对' : '仍需练习') + '</p>' : ''}
       ${missed ? '<small>保留第一次答案，明天起安排复习。</small>' : ''}`;
-    return result + `<div class="daily-actions">
+    return result + (task.section ? `<small>${task.title?'按校内阅读改编':'按校内考点另编'} · ${unitName(task.unit)} · ${sections[task.section]}</small>` : '') + `<div class="daily-actions">
       ${missed && !review ? '<button type="button" id="daily-retry">遮住答案再做</button>' : ''}
       <button class="daily-primary" id="daily-next">${run.cursor+1===run.ids.length ? '完成并看小结' : '下一组'} →</button></div>`;
   }
@@ -203,8 +254,8 @@ export function openDaily({ host, runs, save, close, esc, today, record, release
     const written = run.attempts.filter(a=>tasks[a.id].type==='write').length;
     const complete = finishedToday(history,day());
     const progress = [first.total && '常规题首答 '+first.right+' / '+first.total, written && '练笔 '+written+' 篇'].filter(Boolean);
-    return `<div class="daily-kicker">${esc(run.date)} · ${run.custom?'自选组合':topics[run.lesson % 6]}</div>
-      <h1>综合练习完成</h1><p class="daily-question">${progress.join(' · ')}</p>
+    return `<div class="daily-kicker">${esc(run.date)} · ${run.custom?label(run):unitTopic(lessonUnit(run))}</div>
+      <h1>${run.section?'分类复习':'综合练习'}完成</h1><p class="daily-question">${progress.join(' · ')}</p>
       ${review.total ? '<p>到期复习 ' + review.right + ' / ' + review.total + '</p>' : ''}
       ${record({daily: run}, false)}
       <h2>近 7 天各题型首答</h2><small>只统计常规题，不含复习、订正和练笔。</small>
@@ -225,20 +276,20 @@ export function openDaily({ host, runs, save, close, esc, today, record, release
     host.innerHTML = `<style>${dailyStyles}</style><aside>
       <button class="daily-back" data-daily-home>‹ 返回首页</button>
       <div class="daily-kicker">上海六上　/　第 ${Number(run.round)||1} 轮</div>
-      <h2>${run.custom?'自选组合':'推荐套题'}</h2><p>已完成 ${Number(run.cursor)} / ${run.ids.length} 组</p>
+      <h2>${label(run)}</h2><p>已完成 ${Number(run.cursor)} / ${run.ids.length} 组</p>
       <progress aria-label="综合练习进度" max="${run.ids.length}" value="${Number(run.cursor)}"></progress>
       <ol>${run.ids.map((id, i) => `<li ${i === run.cursor ? 'aria-current="step"' : ''}>
         <span>${i < run.cursor ? '✓' : i + 1}</span>${run.reviews.includes(id) ? '复习 · ' : ''}${skills[tasks[id].type]}</li>`).join('')}</ol>
       <button class="daily-back" data-plan>返回练习设置</button></aside>
       <section class="daily-sheet">${run.endedAt ? report() : `
-        <div class="daily-kicker">UNIT ${task.unit}　/　${topics[task.unit-1]}${run.reviews.includes(task.id) ? ' · 到期复习' : ''}</div>
-        <h1>${skills[task.type]}</h1><p class="daily-question">${esc(task.text)}</p>
+        <div class="daily-kicker">${unitName(task.unit)}　/　${unitTopic(task.unit)}${run.reviews.includes(task.id) ? ' · 到期复习' : ''}</div>
+        <h1>${task.title||skills[task.type]}</h1><p class="daily-question">${esc(task.text)}</p>
         ${task.prompt ? '<p>' + esc(task.prompt) + ' ' + task.goal + '。</p>' : ''}
         ${input ? form(task) : feedback(task, attempt)}`}</section>`;
     host.querySelectorAll('[data-daily-home]').forEach(b => b.onclick = close);
     host.querySelectorAll('[data-plan]').forEach(b => b.onclick = () => {planner();window.scrollTo(0,0);});
     if (get('#again')) get('#again').onclick = () => {
-      if (settings.custom && !Object.values(settings.counts).some(Boolean)) planner();
+      if (!focusMode && settings.custom && !Object.values(settings.counts).some(Boolean)) planner();
       else begin();
     };
     const answer = get('form');
@@ -265,7 +316,7 @@ export function openDaily({ host, runs, save, close, esc, today, record, release
           get('#daily-count').textContent = words(draft);
           commit({ draft });
         }
-        const selects = [...answer.querySelectorAll('select')];
+        const selects = [...answer.querySelectorAll('.daily-blanks select')];
         const used = selects.map(el => el.value);
         for (const el of selects) for (const option of el.options) {
           option.disabled = !!option.value && el.value !== option.value && used.includes(option.value);
@@ -295,6 +346,26 @@ export function openDaily({ host, runs, save, close, esc, today, record, release
 // Loaded with the exercise screen. Home and records keep their own small stylesheet.
 const dailyStyles = `
 .daily-plan {font-size:18px}
+.unit-strip,.focus-tiles{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:10px;margin-bottom:18px}
+.unit-strip button,.focus-tiles button{color:var(--ink);background:#ffffff80;border:1px solid #fff;min-height:66px;border-radius:16px;padding:10px 4px;font-size:19px;cursor:pointer}
+.unit-strip small,.focus-tiles small{display:block;font-size:14px;margin-top:5px}
+.unit-strip [aria-pressed=true]{background:var(--ink);color:white}
+.focus-tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+.focus-range{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:14px;font-size:16px}
+.focus-range strong{font-size:19px}
+.focus-tiles button{display:flex;flex-direction:column;padding:16px;text-align:left;font-size:24px;line-height:1.4}
+.focus-tiles .focus-topic{flex:1}
+.focus-tiles .focus-progress{border-top:1px solid var(--line);padding-top:7px;margin-top:9px;color:var(--soft)}
+.focus-tiles button>*{width:100%}
+.focus-tiles span{display:flex;align-items:center;justify-content:space-between}
+.focus-tiles [aria-pressed=true]{background:#eaf1ff;color:#163e99;border-color:#356aec;box-shadow:inset 0 0 0 1px #356aec}
+.focus-tiles [aria-pressed=true] span:after{content:'✓';order:1}
+.focus-tiles span small{order:2;margin:0 0 0 auto;padding-left:8px;white-space:nowrap;font:bold 16px system-ui,sans-serif}
+.scope-detail,.scope-detail label{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin:0}
+.daily-plan .scope-detail label{flex-direction:row;flex-wrap:nowrap}.scope-detail{margin:14px 0;padding-bottom:15px;border-bottom:1px solid var(--line)}
+.scope-detail p{margin:0;font-size:17px}
+@media(max-width:850px){.focus-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.focus-tiles button{padding:12px}.unit-strip{gap:6px}.unit-strip small{font-size:13px}}
+@media(max-width:745px){.unit-strip{grid-template-columns:repeat(4,minmax(0,1fr))}.unit-strip button{font-size:16px;min-height:48px}.focus-tiles button{font-size:19px;padding:10px 7px}.focus-tiles small{font-size:12px}.focus-tiles span small{padding-left:3px}.scope-detail p{font-size:16px}.focus-tiles [aria-pressed=true] span:after{display:none}}
 .plan-head,.plan-goal,.plan-goal label,.plan-tools,.plan-total,.plan-switch {display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 .plan-head,.plan-total {justify-content:space-between}
 .study-body .plan-head h1 {margin:0;font-size:clamp(26px,3vw,36px);line-height:1.3}
@@ -326,6 +397,8 @@ const dailyStyles = `
  .plan-tools span {width:100%}
 }
 @media(max-width:620px){
+ .focus-range,.focus-range strong{font-size:15px}
+ .focus-tiles span small{font-size:14px}
  .plan-head,.plan-goal {gap:8px}
  .plan-goal {justify-content:space-between;width:100%}
  .plan-goal label,.plan-goal span {font-size:16px}
