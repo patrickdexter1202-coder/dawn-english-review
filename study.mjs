@@ -2,7 +2,7 @@ import {grade,plan,stats,expandPlan,makeHint,roundSummary,wordMeanings,chineseMe
 import {attempts,sessions,saveSession,saveProgress,restoreLearning,download,storageStatus,deleteLearning} from './device-db.mjs';
 import {speakSequence,stopAudio,configureAudio,prepareAudio} from './audio.mjs';
 const root=document.querySelector('#study-app');
-const audioData=document.getElementById('dawn-audio');if(audioData)configureAudio(JSON.parse(audioData.textContent));else fetch('./speech.json').then(r=>r.ok?r.json():{}).then(configureAudio).catch(()=>{});
+const boot=document.getElementById('dawn-boot');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const names={word:'单词巩固',phrase:'短语复习',pos:'词性辨认',family:'词形转换',term:'语法术语'},levels={easy:'简单',medium:'中等',hard:'困难'};
 let content,history=[],sessionHistory=[],run=[],index=0,phase='start',answer='',assisted=false,result=null,round=[],speed=.75,currentSession=null,storageError='',historyReady=false,closing=false;
@@ -15,9 +15,7 @@ let lastCustomIds=new Set(Array.isArray(saved.lastCustomIds)?saved.lastCustomIds
 const picked=new Set(Array.isArray(saved.ids)?saved.ids:lastCustomIds);
 let custom=saved.custom===true,method=saved.method==='review'?'review':'direct';
 let pickerQuery='',pickerLetter='',pickerPage='',pickerSort='source',showPicked=false,preview=[],previewIndex=0;
-const embeddedOrder=document.getElementById('dawn-picker-order');
-let sourceOrder=embeddedOrder?JSON.parse(embeddedOrder.textContent):{};
-if(!embeddedOrder)fetch('./picker-order.json').then(response=>response.ok?response.json():{}).then(order=>{sourceOrder=order;if(phase==='start'&&custom&&content)home();}).catch(()=>{});
+let sourceOrder={};
 function savePreferences(){
  try{localStorage.setItem(preferencesKey,JSON.stringify({ids:[...picked],lastCustomIds:[...lastCustomIds],custom,method}));}catch{}
 }
@@ -152,7 +150,7 @@ function todayCount(){
 }
 function top(){return `<header class="study-top"><a class="brand" href="./">晨光复习<small>DAWN ENGLISH REVIEW</small></a><div class="study-edition">上海 · 六年级上 <span>今日 ${todayCount()} 次作答</span></div><nav class="study-nav" aria-label="学习导航">${active()?'<button class="button light" id="round-home">返回首页</button><button class="button light end-round" id="end-round">结束本轮复习</button>':''}<button class="button light" id="records">学习记录</button></nav></header><p id="storage-status" class="storage-status" role="status" ${storageError?'':'hidden'}>${esc(storageError)}</p>`;}
 function bindTop(){$('.brand').onclick=e=>{e.preventDefault();leave(home,'home');};$('#round-home')?.addEventListener('click',()=>leave(home,'home'));$('#end-round')?.addEventListener('click',()=>leave(finish,'early-end'));$('#records').onclick=()=>leave(records,'records');}
-function footer(){return '<p class="study-footer">晨光复习 · v0.6.0</p>';}
+function footer(){return '<p class="study-footer">晨光复习 · v0.6.1</p>';}
 const termTopics=['基数词','月份','星期','专有名词','语法术语'];
 function dailyRuns(){
  return sessionHistory.filter(s=>s.method==='daily-v1'&&s.daily).map(s=>s.daily);
@@ -189,12 +187,12 @@ async function startDaily(event){
  try{
    const {openDaily}=await import('./daily-view.mjs');
    if(!button.isConnected)return;
-   stopAudio();phase='daily';root.dataset.view='home';
+   stopAudio();window.scrollTo(0,0);phase='daily';root.dataset.view='home';
    root.innerHTML=top()+'<main class="study-home">'+tracks(true,focus)+'<div id="daily-host"></div></main>'+footer();
    bindTop();
    $('#words-start').onclick=home;
    $(focus?'#daily-start':'#focus-start').onclick=startDaily;
-   openDaily({focusMode:focus,host:$('#daily-host'),runs:dailyRuns(),today,esc,record:dailyRecord,releaseId:content.releaseId,
+   openDaily({focusMode:focus,host:$('#daily-host'),runs:dailyRuns(),today,esc,record:dailyRecord,releaseId:content?.releaseId ?? JSON.parse(boot.textContent),
     setPlanning:value=>{$('.study-tracks').hidden=!value;root.dataset.view=value?'home':'daily';},
     close:()=>leave(home,'home'),
     save:s=>{
@@ -212,9 +210,17 @@ async function startDaily(event){
 
 function home(){
  root.dataset.view='home';stopAudio();phase='start';
+ if(!content || !historyReady){
+   root.innerHTML=top()+'<main class="study-home">'+tracks(false)+'<p role="status">正在准备默写教材…</p></main>'+footer();
+   bindTop();
+   $('#records').disabled=true;
+   $('#focus-start').onclick=startDaily;
+   $('#daily-start').onclick=startDaily;
+   return;
+ }
  const activeCount=Object.values(stats(history)).filter(x=>x.active).length,term=selection.scope==='term',alphabet=selection.scope==='alphabet';
  const modes=Object.entries(names).filter(([k])=>k!=='term'&&(!alphabet||['word','phrase'].includes(k))),base=reviewPool(content.exercises,{...selection,letter:'all'}),pool=reviewPool(content.exercises,selection),count=expandPlan(pool).length;
- const letters=new Map();for(const q of expandPlan(base))letters.set(initialOf(q),(letters.get(initialOf(q))||0)+1);
+ const letters=new Map();if(alphabet)for(const q of expandPlan(base))letters.set(initialOf(q),(letters.get(initialOf(q))||0)+1);
  root.innerHTML=top()+`<main class="study-home">${tracks(false)}<div class="study-summary"><span><b>${content.items.length}</b> 个知识点</span><span><b>${content.exercises.length}</b> 组训练</span><span><b>${activeCount}</b> 项待巩固</span></div><nav class="scope-tabs" aria-label="选择复习方式">${[['unit','按单元'],['alphabet','按首字母'],['term','学期归纳']].map(([k,n])=>`<button class="button ${selection.scope===k?'primary':'light'}" data-scope="${k}" aria-pressed="${selection.scope===k}">${n}</button>`).join('')}</nav>
  ${term?`<p class="scope-note">跨单元专项巩固 · 月份、星期和专有名词注意大小写。</p><div class="term-grid">${termTopics.map((t,i)=>`<button class="mode-card ${selection.term===t?'selected':''}" data-term="${t}" aria-pressed="${selection.term===t}"><span class="mode-index">0${i+1}</span><strong>${t}</strong><small>${content.exercises.filter(q=>q.unit==='TERM'&&q.tags?.includes(t)).length} 组 · ${t==='语法术语'?'看英文，选择中文含义':'跟读，再回忆英文'}</small></button>`).join('')}</div>`:`<div class="mode-grid">${modes.map(([k,v],i)=>`<button class="mode-card ${selection.mode===k?'selected':''}" data-mode="${k}" aria-pressed="${selection.mode===k}"><span class="mode-index">0${i+1}</span><strong>${v}</strong><small>${({word:'读准、记牢，再默写',phrase:'成组记搭配，辨清介词',pos:'在句子中辨认词的用法',family:'派生与词形变化分别练'})[k]}</small></button>`).join('')}</div>`}
  ${alphabet?`<div class="alphabet-picker" role="group" aria-label="选择首字母"><button data-letter="all" class="letter-button" aria-pressed="${selection.letter==='all'}">全部</button>${[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(l=>`<button class="letter-button" data-letter="${l}" aria-pressed="${selection.letter===l}" ${letters.has(l)?'':'disabled'}>${l}<small>${letters.get(l)||0}</small></button>`).join('')}</div><p class="scope-note">按完整表达的第一个字母选择（包括 a、the）；单词与短语共用词库。</p>`:''}
@@ -298,6 +304,22 @@ function records(){root.dataset.view="records";stopAudio();phase='records';if(re
  root.innerHTML=top()+`<main class="records-page"><div class="section-heading"><div><p class="eyebrow">记录保存在这台设备。</p><h1>看见每一次进步。</h1></div><button class="button light" id="back">返回首页</button></div><div class="button-row"><button class="button primary" id="export">导出完整学习备份</button><label class="button light">合并恢复备份<input type="file" id="restore" accept=".json" hidden></label></div><div class="record-delete-tools"><button class="button light" id="delete-visible">删除当前显示记录</button><button class="text-button" id="undo-delete" ${deletedBackup?'':'disabled'}>撤销上次删除</button><small>仅影响当前浏览器，相关掌握与错题统计同步更新。</small></div><div class="filter-bar"><label>查询日期<input type="date" id="date" value="${recordDay}" max="${today(Date.now())}"></label><button id="all-records" class="text-button">显示全部日期</button></div><div id="records-list"></div></main>`;bindTop();
  let visible=[];const show=day=>{recordDay=day;$('#date').value=day;const list=visible=rows.filter(({s,as})=>!day||s?.daily?.date===day||s?.daily?.attempts.some(a=>a.day===day)||today(s?.endedAt||s?.startedAt||as[0]?.at)===day||as.some(a=>today(a.at)===day));$('#delete-visible').disabled=!list.length;$('#records-list').innerHTML=list.length?list.map(({id,s,as})=>s?.method==="daily-v1"?dailyRecord(s):`<details class="session-record"><summary><span>${new Date(s?.startedAt||as[0].at).toLocaleString('zh-CN')}<small>${s?(s.reason==='completed'?'完整完成':s.endedAt?'提前结束':'已保存进度'):'历史轮次'}</small></span><span>已答 ${as.length}${s?' / '+s.planned:''} 题 · ${as.filter(a=>a.correct&&!a.assisted).length} 题独立答对</span></summary><button class="text-button delete-session" data-delete-session="${esc(id??'__legacy__')}">删除本轮记录</button>${as.length?as.map(a=>`<div class="attempt-row"><span class="pill ${a.correct&&!a.assisted?'success':'warning'}">${a.assisted?'有提示':a.correct?'答对':'待巩固'}</span><div><b>${esc(a.prompt)}</b><p>作答：${esc(a.answer)}　参考：${a.answers.map(esc).join(' / ')}</p><small>${names[a.mode]} · ${esc(a.releaseId)}</small></div></div>`).join(''):'<p class="muted">未提交答案，没有新增错题。</p>'}</details>`).join(''):'<div class="empty-state">这个日期还没有学习记录。</div>';for(const button of root.querySelectorAll('[data-delete-session]'))button.onclick=()=>removeRecords(rows.filter(row=>String(row.id??'__legacy__')===button.dataset.deleteSession));};show(recordDay);$('#date').onchange=e=>show(e.target.value);$('#all-records').onclick=()=>show('');$('#delete-visible').onclick=()=>removeRecords(visible);$('#undo-delete').onclick=async()=>{const backup=deletedBackup;if(!backup)return;$('#undo-delete').disabled=true;try{await restoreLearning(backup);history=await attempts();sessionHistory=await sessions();deletedBackup=null;records();toast('已撤销上次删除。');}catch(e){toast(e.message);$('#undo-delete').disabled=false;}};$('#back').onclick=home;$('#export').onclick=()=>download({schemaVersion:'1.1.0',createdAt:new Date().toISOString(),attempts:history,sessions:sessionHistory},'晨光复习-学习备份.json');$('#restore').onchange=async e=>{try{const b=JSON.parse(await e.target.files[0].text());await restoreLearning(b);history=await attempts();sessionHistory=await sessions();records();toast('备份已合并，同ID记录去重。');}catch(e){toast(e.message);}};}
  document.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.isComposing||e.defaultPrevented||e.target.closest('input,textarea,select,button,a'))return;const action=phase==='read'?$('#read-done'):phase==='result'?$('#next'):null;if(action){e.preventDefault();action.click();}});
-try{const embedded=document.getElementById('dawn-content');if(embedded)content=JSON.parse(embedded.textContent);else{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);try{const r=await fetch('./content.json',{cache:'default',signal:controller.signal});if(!r.ok)throw new Error('教材尚未生成，请先在本地维护端发布。');content=await r.json();}finally{clearTimeout(timer);}}home();try{[history,sessionHistory]=await Promise.all([attempts(),sessions()]);showStorage();}catch(e){showStorage(e.message);}finally{historyReady=true;if(phase==='start')home();else if(phase==='records')records();}}catch(e){root.innerHTML=`<main class="study-home"><p class="eyebrow">晨光复习</p><h1>暂时没有可用教材。</h1><p>${esc(e.message)}</p><button class="button primary" id="retry">重新加载</button></main>`;$('#retry').onclick=()=>location.reload();}
+try{
+  const historyLoad=Promise.all([attempts(),sessions()]).then(rows=>{
+    [history,sessionHistory]=rows;
+  }).catch(error=>showStorage(error.message)).finally(()=>{
+    historyReady=true;
+    if(phase==='start')home();
+    showStorage();
+  });
+  if(boot && document.readyState==='loading'){
+    home();
+    await new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));
+  }
+  const audioData=document.getElementById('dawn-audio');if(audioData)configureAudio(JSON.parse(audioData.textContent));else fetch('./speech.json').then(r=>r.ok?r.json():{}).then(configureAudio).catch(()=>{});
+  const embeddedOrder=document.getElementById('dawn-picker-order');
+sourceOrder=embeddedOrder?JSON.parse(embeddedOrder.textContent):{};
+if(!embeddedOrder)fetch('./picker-order.json').then(response=>response.ok?response.json():{}).then(order=>{sourceOrder=order;if(phase==='start'&&custom&&content)home();}).catch(()=>{});
+  const embedded=document.getElementById('dawn-content');if(embedded)content=JSON.parse(embedded.textContent);else{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);try{const r=await fetch('./content.json',{cache:'default',signal:controller.signal});if(!r.ok)throw new Error('教材尚未生成，请先在本地维护端发布。');content=await r.json();}finally{clearTimeout(timer);}}if(historyReady&&phase==='start')home();await historyLoad;}catch(e){root.innerHTML=`<main class="study-home"><p class="eyebrow">晨光复习</p><h1>暂时没有可用教材。</h1><p>${esc(e.message)}</p><button class="button primary" id="retry">重新加载</button></main>`;$('#retry').onclick=()=>location.reload();}
 function compoundNotice(q){return q.compound?'<p class="notice compound-notice">复合型表达 · 本词条共 '+q.segmentTotal+' 项，按列示顺序完成。当前第 '+(q.segmentIndex+1)+' / '+q.segmentTotal+' 项。</p>':'';}
 function readingCard(q){if(q.groupSegments)return '<ol class="compound-read-list">'+q.groupSegments.map((p,i)=>'<li data-audio-part="'+i+'"><span class="part-number">'+(i+1)+'</span><div><b>'+esc(p.english||p.answers[0])+'</b><small>'+esc(p.prompt)+'</small></div></li>').join('')+'</ol><p class="fineprint">点击朗读将依次播放全部表达，默写也按以上顺序逐项进行。</p>';return '<h1 class="target-word">'+esc(q.answers[0])+'</h1>'+(q.phonetic?'<div class="phonetic"><span>英 '+esc(q.phonetic)+'</span>'+(q.phoneticSourceUrl?'<a target="_blank" rel="noreferrer" href="'+esc(q.phoneticSourceUrl)+'">音标来源</a>':'')+'</div>':q.mode==='word'?'<p class="fineprint phonetic-missing">此词的英式音标暂未核实</p>':'')+'<p class="target-meaning">'+esc(q.prompt)+'</p>';}

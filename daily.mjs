@@ -156,7 +156,7 @@ export function practiceSettings(value = {}) {
     return [type, Number.isInteger(n) ? Math.min(limits[type], Math.max(0, n)) : 0];
   }));
   const unit=practiceUnits.includes(value?.unit)?value.unit:0;
-  const section=Object.hasOwn(sections,value?.section)?value.section:'';
+  const section=Object.prototype.hasOwnProperty.call(sections,value?.section)?value.section:'';
   const size=Number.isInteger(value?.size)?Math.max(1,Math.min(20,value.size)):5;
   return { custom: value?.custom === true, counts, unit, section, size,
     goal: Number.isInteger(value?.goal) ? Math.max(1, Math.min(10, value.goal)) : 1 };
@@ -186,9 +186,9 @@ function customIds(runs, settings, due) {
     .sort((a,b) => rank(a) - rank(b)).slice(0, counts[type]).map(t => t.id));
 }
 
-export function planPractice(runs, date, settings = {}) {
-  const last = runs.at(-1);
-  if (last && !last.endedAt) return last;
+export function planPractice(runs, date, settings = {}, resume = true) {
+  const last = runs[runs.length-1];
+  if (resume && last && !last.endedAt) return last;
   const prefs=practiceSettings(settings);
   const {unit,section}=prefs;
   const custom=!!section||prefs.custom;

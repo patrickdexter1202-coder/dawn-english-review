@@ -45,7 +45,7 @@ export function openDaily({ focusMode=false, host, runs, save, close, esc, today
   let run;
   let retry = false;
   let settings = loadSettings();
-  const plan = () => planPractice(runs,day(),{...settings,section:focusMode ? settings.section||'g' : ''});
+  const plan = () => planPractice(runs,day(),{...settings,section:focusMode ? settings.section||'g' : ''},false);
   const label = row => sections[row.section] || (row.custom?'自选组合':'推荐套题');
   let storageWarning = '';
   const day = () => today(Date.now());
@@ -97,7 +97,8 @@ export function openDaily({ focusMode=false, host, runs, save, close, esc, today
     const planned=plan();
     const limits=unitLimits(unit);
     const amount=Math.min(5,limits.spell);
-    const resume = !!planned.sessionId;
+    const last = runs[runs.length-1];
+    const pending = last && !last.endedAt ? last : null;
     const previous = [...runs].reverse().find(r => r.endedAt && !r.early && (r.finishedDay ?? r.date) === date);
     const detail = describePractice(planned.ids);
     const title = planned.custom ? label(planned)+(planned.unit?' · '+unitName(planned.unit):'') : unitName(lessonUnit(planned))+' · '+unitTopic(lessonUnit(planned));
@@ -118,14 +119,14 @@ export function openDaily({ focusMode=false, host, runs, save, close, esc, today
           <span>已完成 ${complete} 轮${complete>=goal?' · 已达标':''}</span>
         </div>
       </div>
-      ${resume?'':unitBar}
+      ${unitBar}
+      ${pending ? `<div class="plan-panel"><strong>上轮进度 · ${label(pending)} · 已提交 ${pending.attempts.length} / ${pending.ids.length} 组</strong> <button class="button light" id="resume-daily">继续上轮</button></div>` : ''}
       <div class="plan-panel">
-        ${resume ? `<p>上轮进度 · ${esc(planned.date)} · 已提交 ${planned.attempts.length} / ${planned.ids.length} 组</p>` :
-        focusMode ? focusPicker(unit,section,planned) : `<div class="plan-switch">
+        ${focusMode ? focusPicker(unit,section,planned) : `<div class="plan-switch">
           <button id="balanced" aria-pressed="${!custom}">推荐套题</button>
           <button id="custom-mix" aria-pressed="${custom}">自选组合</button>
         </div>`}
-        ${focusMode&&!resume ? `<ul class="plan-list">${summary}</ul>` : custom && !resume ? `<div class="plan-tools">
+        ${focusMode ? `<ul class="plan-list">${summary}</ul>` : custom ? `<div class="plan-tools">
           <span>每轮各做几组？选 0 可跳过。</span>
           <button id="spelling-only">音标专项 · ${amount} 题</button>
           <button id="mix-reset">恢复默认</button>
@@ -140,9 +141,8 @@ export function openDaily({ focusMode=false, host, runs, save, close, esc, today
         <div class="plan-total">
           <div aria-live="polite"><strong>${detail ? (planned.section?'本轮 ':'')+planned.ids.length+' 组 · '+detail : '请至少选一组题'}</strong>
           <p>${planned.reviews.length?'含 '+planned.reviews.length+' 组到期复习。':''}${planned.section?'优先复习到期错题，再选没做过或较久没练的题。':planned.custom?'按所选数量出题，优先复习到期错题。':(planned.unit?'本单元 4 套':lessons.length+' 套')+'依次轮换，每天最多加 2 组到期错题。'}</p></div>
-          <button id="begin-daily" class="button primary large" ${detail?'':'disabled'}>${resume?'继续上轮':complete>=goal?'再练一轮':complete?'开始下一轮':focusMode?'开始分类复习':'开始综合练习'} →</button>
+          <button id="begin-daily" class="button primary large" ${detail?'':'disabled'}>${pending?'结束上轮并开始本轮':complete>=goal?'再练一轮':complete?'开始下一轮':focusMode?'开始分类复习':'开始综合练习'} →</button>
         </div>
-        ${resume ? '<button class="text-button" id="end-previous">提前结束上轮，重新选题</button>' : ''}
         ${previous ? '<button class="text-button" id="last-report">查看上轮小结</button>' : ''}
         <p class="plan-note">${storageWarning || '本机记住题型和每日目标。完成目标后仍可加练。'}</p>
       </div>`;
@@ -164,11 +164,14 @@ export function openDaily({ focusMode=false, host, runs, save, close, esc, today
       const type = control.dataset.count;
       updateSettings({counts:{...counts,[type]:Number(control.value)}}, '[data-count="'+type+'"]');
     };
-    get('#begin-daily').onclick=begin;
-    if (resume) get('#end-previous').onclick=()=>{
-      run=planned;
-      commit({early:true, endedAt:new Date().toISOString(), finishedDay:day()});
-      planner();
+    if (pending) get('#resume-daily').onclick=()=>{run=pending;retry=false;render();};
+    get('#begin-daily').onclick=()=>{
+      if (pending) {
+        if (!window.confirm('结束上轮并开始所选练习？已提交的作答会保留。')) return;
+        run=pending;
+        commit({early:true,endedAt:new Date().toISOString(),finishedDay:day()});
+      }
+      begin();
     };
     if (previous) get('#last-report').onclick=()=>{run=previous;render();};
   }
@@ -264,7 +267,7 @@ export function openDaily({ focusMode=false, host, runs, save, close, esc, today
       ${pending.length ? '还有 ' + pending.length + ' 组待复习。' : '目前没有待复习的错题。'}</p>
       <strong>今天完成 ${complete} 轮 · 目标 ${settings.goal} 轮${complete>=settings.goal?'，已达标':''}</strong>
       <div class="daily-actions"><button data-plan>调整组合</button>
-      <button class="daily-primary" id="again">${runs.at(-1)?.endedAt ? '再练一轮' : '继续未完成练习'} →</button></div>`;
+      <button class="daily-primary" id="again">${runs[runs.length-1]?.endedAt ? '再练一轮' : '继续未完成练习'} →</button></div>`;
   }
 
   function render() {
@@ -290,6 +293,7 @@ export function openDaily({ focusMode=false, host, runs, save, close, esc, today
     host.querySelectorAll('[data-plan]').forEach(b => b.onclick = () => {planner();window.scrollTo(0,0);});
     if (get('#again')) get('#again').onclick = () => {
       if (!focusMode && settings.custom && !Object.values(settings.counts).some(Boolean)) planner();
+      else if (runs.length && !runs[runs.length-1].endedAt) {run=runs[runs.length-1];retry=false;render();}
       else begin();
     };
     const answer = get('form');
@@ -528,4 +532,5 @@ const dailyStyles = `
 .daily-sheet .daily-options label{line-height:1.5}
 .daily-sheet .daily-check{font-size:17px}
 .daily-sheet .daily-feedback p{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(min-width:746px) and (max-width:920px){.daily-plan .unit-strip{grid-template-columns:repeat(4,minmax(0,1fr))}}
 `;
